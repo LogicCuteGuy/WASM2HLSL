@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.3 - 2026-12-09
+
+### Changed
+- f64 add/subtract is one code path instead of two (each with its own rounding): ~170 GPU instructions instead of ~490.
+  fxc's compile time grows with the square of shader size, so f64 kernels compile much faster: `Example/DeepZoom`
+  23.5 s → 7.1 s (6902 → 3853 instructions), 16 chained adds 15.7 s → 2.3 s. Results are unchanged, bit for bit
+  (`Tests~/types.sh`, f64 tests at 16384 cases).
+- Importer version 10: every `.wasm` reimports once to pick up the new shader code.
+
+## 0.2.2 - 2026-11-03
+
+### Changed
+- Supports VRChat Worlds SDK 3.10.5 and newer (3.10.6+).
+
 ## 0.2.1 - 2026-10-31
 
 ### Changed

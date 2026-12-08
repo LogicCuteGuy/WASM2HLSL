@@ -639,86 +639,32 @@ uint2 w_dnormround(uint s, int e, uint2 sig)
 }
 // Moves a subnormal's leading 1 to bit 52.
 void w_dnorm(inout int e, inout uint2 m) { if (e == 0) { int sh = (int)w_clz64u(m) - 11; e = 1 - sh; m = w_shl64(m, (uint)sh); } }
-uint2 w_daddmags(uint2 a, uint2 b, uint s)
+// One path for add and subtract (fxc compile time grows with the square of shader size, so the old separate
+// addMags/subMags bodies, each with its own rounding, were ~3x the instructions): order by magnitude, align the smaller significand
+// with a sticky bit, add or subtract, normalise and round once. 9 guard bits below the significand keep RNE exact.
+uint2 w_dadd(uint2 a, uint2 b)
 {
-    int ea = (int)w_dexp(a), eb = (int)w_dexp(b);
-    uint2 ma = w_dfrac(a), mb = w_dfrac(b), r = uint2(0u, 0u);
-    int d = ea - eb;
-    if (d == 0)
-    {
-        if (ea == 0) r = w_add64(a, mb);
-        else if (ea == 2047) r = w_nz64(ma | mb) ? w_dnan(a, b) : a;
-        else r = w_dround(s, ea, w_shl64(w_add64(w_add64(uint2(0u, 0x00200000u), ma), mb), 9u));
-    }
+    bool sub = ((a.y ^ b.y) >> 31) != 0u;
+    bool swap = w_ltu64(uint2(a.x, a.y & 0x7FFFFFFFu), uint2(b.x, b.y & 0x7FFFFFFFu));
+    uint2 x = swap ? b : a, y = swap ? a : b, r = x;
+    int ex = (int)w_dexp(x), ey = (int)w_dexp(y);
+    if (w_disnan(a) || w_disnan(b)) r = w_dnan(a, b);
+    else if (ex == 2047) { if (sub && ey == 2047) r = W_DNAN; }
     else
     {
-        bool done = false; int ez = 0;
-        ma = w_shl64(ma, 9u); mb = w_shl64(mb, 9u);
-        if (d < 0)
-        {
-            if (eb == 2047) { done = true; r = w_nz64(mb) ? w_dnan(a, b) : w_dinf(s); }
-            ez = eb;
-            ma = w_jam64(ea != 0 ? w_add64(ma, uint2(0u, 0x20000000u)) : w_shl64(ma, 1u), (uint)(-d));
-        }
-        else
-        {
-            if (ea == 2047) { done = true; r = w_nz64(ma) ? w_dnan(a, b) : a; }
-            ez = ea;
-            mb = w_jam64(eb != 0 ? w_add64(mb, uint2(0u, 0x20000000u)) : w_shl64(mb, 1u), (uint)d);
-        }
-        uint2 z = w_add64(w_add64(uint2(0u, 0x20000000u), ma), mb);
-        if (z.y < 0x40000000u) { ez--; z = w_shl64(z, 1u); }
-        if (!done) r = w_dround(s, ez, z);
+        uint2 mx = w_shl64(w_dfrac(x) | uint2(0u, ex != 0 ? 0x00100000u : 0u), 9u);
+        uint2 my = w_shl64(w_dfrac(y) | uint2(0u, ey != 0 ? 0x00100000u : 0u), 9u);
+        int ez = max(ex, 1);
+        my = w_jam64(my, (uint)(ez - max(ey, 1)));
+        uint2 z = sub ? w_sub64(mx, my) : w_add64(mx, my);
+        int sh = (int)w_clz64u(z) - 1;
+        // z == 0: exact cancellation gives +0; two zeros of one sign keep it (r = x).
+        if (w_nz64(z)) r = w_dround(x.y >> 31, ez - sh, w_shl64(z, (uint)sh));
+        else if (sub) r = uint2(0u, 0u);
     }
     return r;
 }
-uint2 w_dsubmags(uint2 a, uint2 b, uint s)
-{
-    int ea = (int)w_dexp(a), eb = (int)w_dexp(b);
-    uint2 ma = w_dfrac(a), mb = w_dfrac(b), r = uint2(0u, 0u);
-    int d = ea - eb;
-    if (d == 0)
-    {
-        if (ea == 2047) r = w_nz64(ma | mb) ? w_dnan(a, b) : W_DNAN;
-        else
-        {
-            uint2 diff = w_sub64(ma, mb);
-            if (w_nz64(diff))
-            {
-                if (ea != 0) ea--;
-                if ((int)diff.y < 0) { s ^= 1u; diff = w_neg64(diff); }
-                int sh = (int)w_clz64u(diff) - 11;
-                int ez = ea - sh;
-                if (ez < 0) { sh = ea; ez = 0; }
-                r = w_dpack(s, (uint)ez, w_shl64(diff, (uint)sh));
-            }
-        }
-    }
-    else
-    {
-        bool done = false; int ez = 0; uint2 z = uint2(0u, 0u);
-        ma = w_shl64(ma, 10u); mb = w_shl64(mb, 10u);
-        if (d < 0)
-        {
-            s ^= 1u;
-            if (eb == 2047) { done = true; r = w_nz64(mb) ? w_dnan(a, b) : w_dinf(s); }
-            ma = w_jam64(w_add64(ma, ea != 0 ? uint2(0u, 0x40000000u) : ma), (uint)(-d));
-            mb.y |= 0x40000000u;
-            ez = eb; z = w_sub64(mb, ma);
-        }
-        else
-        {
-            if (ea == 2047) { done = true; r = w_nz64(ma) ? w_dnan(a, b) : a; }
-            mb = w_jam64(w_add64(mb, eb != 0 ? uint2(0u, 0x40000000u) : mb), (uint)d);
-            ma.y |= 0x40000000u;
-            ez = ea; z = w_sub64(ma, mb);
-        }
-        if (!done) r = w_dnormround(s, ez - 1, z);
-    }
-    return r;
-}
-uint2 w_dadd(uint2 a, uint2 b) { uint s = a.y >> 31; return s == (b.y >> 31) ? w_daddmags(a, b, s) : w_dsubmags(a, b, s); }
-uint2 w_dsub(uint2 a, uint2 b) { uint s = a.y >> 31; return s == (b.y >> 31) ? w_dsubmags(a, b, s) : w_daddmags(a, b, s); }
+uint2 w_dsub(uint2 a, uint2 b) { return w_disnan(b) ? w_dnan(a, b) : w_dadd(a, b ^ uint2(0u, 0x80000000u)); }
 // High 64 bits of a 128-bit product; sticky = 1 when the low 64 bits are not zero.
 uint2 w_mul128hi(uint2 a, uint2 b, out uint sticky)
 {

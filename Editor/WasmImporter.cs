@@ -14,7 +14,7 @@ namespace LogicCuteGuy.Wasm2Hlsl
     /// plus one "rom" texture holding the module's big .rodata (constant tables), already set on every material.
     /// No files are written next to the .wasm.
     /// </summary>
-    [ScriptedImporter(10, "wasm")]
+    [ScriptedImporter(11, "wasm")]
     public class WasmImporter : ScriptedImporter
     {
         [Tooltip("Calls per Run() = width x height, for functions whose source has no @size tag.")]

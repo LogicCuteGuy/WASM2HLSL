@@ -146,6 +146,7 @@ Shader ""{shaderName}""
             #pragma vertex vert_img
             #pragma fragment frag
             #pragma target 4.5
+            #pragma use_dxc vulkan
             #include ""UnityCG.cginc""
             int _WasmWidth, _WasmPlaneRows, _WasmHiPlane, _WasmTrapPlane, _WasmBandRows, _WasmBand;
 {uniforms}            #include ""{includeFile}""

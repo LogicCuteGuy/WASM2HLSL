@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 - 2026-12-09
+
+### Fixed
+- Vulkan (Quest/Android): some kernels failed to compile because Unity's HLSLcc translator dropped a variable declaration
+  ("undeclared identifier", "vector swizzle selection out of range"). Generated shaders now use DXC on Vulkan
+  (`#pragma use_dxc vulkan`), which compiles them to SPIR-V directly. Other platforms are unchanged.
+- Importer version 11: every `.wasm` reimports once to pick up the new shader code.
+
 ## 0.2.3 - 2026-12-09
 
 ### Changed

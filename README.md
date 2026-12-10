@@ -87,7 +87,9 @@ WasmGpuRunner (U#): args/SetInput → VRCGraphics.Blit → VRCAsyncGPUReadback �
 
 Release wasm keeps function names but drops parameter names, so they are read from the source next to the `.wasm`
 (its folder and `src/`; point **Source Path** in the `.wasm` import settings elsewhere if needed). Source in the project
-reimports the `.wasm` when it changes. Recognised exports:
+reimports the `.wasm` when it changes. To ship a `.wasm` without its source, press **Bake from source** in its import settings
+(or call `WasmImporter.Bake(path)`): the sizes, traps, names and docs are stored in the `.meta` and used instead of the source.
+Recognised exports:
 
 | Language | Export | Rename |
 |---|---|---|

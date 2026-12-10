@@ -27,6 +27,69 @@ namespace LogicCuteGuy.Wasm2Hlsl
         [Tooltip("Constant data (.rodata: static/const tables) at least this big is read from a texture instead of GPU registers, " +
                  "so it doesn't count toward the 64000-byte memory limit. 0 = keep everything in registers.")]
         public int romMinBytes = 1024;
+        [Tooltip("Per-export size, traps, argument names and docs baked from the source (Bake from source). When set, the import uses " +
+                 "these and never reads the source, so the .wasm can ship without it.")]
+        public BakedFn[] baked = new BakedFn[0];
+
+        /// <summary>What the source said about one export, stored in the import settings (.meta).</summary>
+        [Serializable]
+        public class BakedFn
+        {
+            public string export;
+            public string[] paramNames = new string[0];
+            public string doc = "";
+            public int width, height, count;
+            public bool traps;
+        }
+
+        /// <summary>The source's answers per export: the baked table when there is one, else the source files.</summary>
+        public System.Collections.Generic.Dictionary<string, SourceFn> Names(string assetPath)
+        {
+            if (baked == null || baked.Length == 0) return SourceNames.Find(assetPath, sourcePath);
+            var d = new System.Collections.Generic.Dictionary<string, SourceFn>();
+            foreach (var b in baked)
+                if (!string.IsNullOrEmpty(b.export))
+                    d[b.export] = new SourceFn { Params = b.paramNames ?? new string[0], Doc = b.doc ?? "", Width = b.width, Height = b.height, Count = b.count, Traps = b.traps, File = "(baked)" };
+            return d;
+        }
+
+        /// <summary>
+        /// Bakes what the source says about every export of the .wasm at <paramref name="wasmPath"/> (size, traps, argument names,
+        /// docs) into its import settings and reimports it; afterwards the source is no longer needed. Returns how many exports
+        /// the source described (0 = no source found: nothing baked).
+        /// </summary>
+        public static int Bake(string wasmPath)
+        {
+            var importer = AssetImporter.GetAtPath(wasmPath) as WasmImporter;
+            if (importer == null) throw new ArgumentException(wasmPath + " is not imported by WASM2HLSL");
+            var module = WasmModule.Parse(File.ReadAllBytes(wasmPath));
+            var names = SourceNames.Find(wasmPath, importer.sourcePath);
+            var list = new System.Collections.Generic.List<BakedFn>();
+            foreach (var export in module.FuncExports.Keys)
+            {
+                if (!names.TryGetValue(export, out var fn)) continue;
+                list.Add(new BakedFn { export = export, paramNames = fn.Params ?? new string[0], doc = fn.Doc ?? "", width = fn.Width, height = fn.Height, count = fn.Count, traps = fn.Traps });
+            }
+            if (list.Count == 0) return 0;
+            var arr = list.ToArray();
+            if (importer.baked != null && JsonUtility.ToJson(new BakeList { items = arr }) == JsonUtility.ToJson(new BakeList { items = importer.baked })) return arr.Length; // unchanged: no reimport
+            importer.baked = arr;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            return list.Count;
+        }
+
+        [Serializable] class BakeList { public BakedFn[] items; }
+
+        /// <summary>Drops the baked table: the import reads the source again.</summary>
+        public static void ClearBake(string wasmPath)
+        {
+            var importer = AssetImporter.GetAtPath(wasmPath) as WasmImporter;
+            if (importer == null || importer.baked == null || importer.baked.Length == 0) return;
+            importer.baked = new BakedFn[0];
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+        }
 
         const string LibMarker = "__WASM_LIBRARY__";
         const string IconPath = "Packages/com.logiccuteguy.wasm2hlsl/Editor/Icons/WasmIcon.png";
@@ -49,8 +112,8 @@ namespace LogicCuteGuy.Wasm2Hlsl
                     rom.Apply(false, false); // stays readable so the importer can serialize it
                     ctx.AddObjectToAsset("rom", rom);
                 }
-                var names = SourceNames.Find(ctx.assetPath, sourcePath);
-                DependOnSources(ctx);
+                var names = Names(ctx.assetPath);
+                if (baked == null || baked.Length == 0) DependOnSources(ctx); // baked: the source may be gone
                 foreach (var export in module.FuncExports.Keys)
                 {
                     var ft = module.TypeOfFunc(module.FuncExports[export]);
@@ -151,6 +214,22 @@ namespace LogicCuteGuy.Wasm2Hlsl
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(WasmImporter.sourcePath)));
             serializedObject.ApplyModifiedProperties();
             ApplyRevertGUI();
+
+            WasmEditorLook.Section("Baked (ship the .wasm without its source)");
+            int n = importer.baked?.Length ?? 0;
+            EditorGUILayout.LabelField(n == 0 ? "Not baked: names and @size come from the source at every import."
+                : n + " export(s) baked: " + string.Join(", ", importer.baked.Select(b => b.export + (b.width > 0 ? $" {b.width}x{b.height}" : b.count > 0 ? $" {b.count}" : ""))), EditorStyles.wordWrappedMiniLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Bake from source"))
+                {
+                    int got = WasmImporter.Bake(importer.assetPath);
+                    if (got == 0) EditorUtility.DisplayDialog("WASM2HLSL", "No source describes this .wasm's exports: set Source Path first.", "OK");
+                    GUIUtility.ExitGUI();
+                }
+                using (new EditorGUI.DisabledScope(n == 0))
+                    if (GUILayout.Button("Clear")) { WasmImporter.ClearBake(importer.assetPath); GUIUtility.ExitGUI(); }
+            }
 
             WasmEditorLook.Footer();
         }

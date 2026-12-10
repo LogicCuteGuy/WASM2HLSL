@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 - 2026-12-10
+
+### Added
+- **Bake from source** (the `.wasm` import settings, or `WasmImporter.Bake(path)` from editor scripts): stores each export's
+  `@size`, `@traps`, argument names and doc in the import settings (`.meta`). A baked `.wasm` imports the same without its
+  source, so a package can ship the `.wasm` and keep the `.rs` / `.c` sources out. Bake again after the source changes
+  (it reimports only when something changed); **Clear** goes back to reading the source.
+
 ## 0.2.4 - 2026-12-09
 
 ### Fixed

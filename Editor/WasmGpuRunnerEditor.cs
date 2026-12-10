@@ -126,7 +126,7 @@ namespace LogicCuteGuy.Wasm2Hlsl
             var subs = AssetDatabase.LoadAllAssetsAtPath(wasmPath);
             var module = WasmModule.Parse(File.ReadAllBytes(wasmPath));
             var importer = AssetImporter.GetAtPath(wasmPath) as WasmImporter;
-            var names = SourceNames.Find(wasmPath, importer ? importer.sourcePath : null);
+            var names = importer ? importer.Names(wasmPath) : SourceNames.Find(wasmPath, null); // baked table first
             return subs.OfType<Material>().Where(m => module.FuncExports.ContainsKey(m.name)).Select(m =>
             {
                 var ft = module.TypeOfFunc(module.FuncExports[m.name]);
